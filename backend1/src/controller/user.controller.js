@@ -44,7 +44,6 @@ const loginUser = async(req, res) => {
    
     try {
          const {email, password} = req.body;
-
     if(!email || !password){
         return res.status(400).json({message: "all fields are required"});
     }
@@ -58,15 +57,25 @@ const loginUser = async(req, res) => {
     const isMatch = await user.comparePassword(password);
     
     if(!isMatch){
-      return  res.send(400).json({message: "Incorrect details"});
+      return  res.status(400).json({message: "Incorrect details"});
     }
+     
+    // jwt login
+    const accessToken = await user.generateAccessToken();
+    const refreshToken = await user.generateRefreshToken();
+
+    // saving refresh token with current user
+    await User.findByIdAndUpdate(
+        user._id,
+        {refreshToken},
+        {new: true}
+    )
+
+    res.cookie("jwt", refreshToken, {httpOnly: true, maxAge:24 *60 *60* 1000});
+
 
     return res.status(200).json({message: "User LogedIn",
-        user:{
-            id: user._id,
-            name: user.username,
-            email:user.email
-        }
+       accessToken
     })
         
     } catch (error) {
@@ -78,13 +87,21 @@ const loginUser = async(req, res) => {
 
 const logoutUser = async(req, res) =>{
     try {
-        const {email} = req.body;
+        const cookies = req.cookie;
+        if(!cookies?.jwt) return res.status(204).json({message: "No user or content found"});
 
-    const user = await User.findOne({email});
+    const refreshToken = cookies.jwt;
+    const user = await User.findOne({refreshToken});
 
-    if(!user){
-        return res.status(404).json({message: "user does not found"});
+    if(user){
+        user.refreshToken = "";
+        await user.save();
     }
+      
+    res.clearCookie("jwt",{
+        httpOnly: true,
+        secure: true
+    });
 
     return res.status(200).json({message: "user logged-out successfully "});
         
